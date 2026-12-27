@@ -347,8 +347,8 @@ function migrateReq(d){
   if(!it.some(x=>num(x.qty)>0))d.reqDraft.items=reqFull();
   else{const have=new Set(it.map(x=>String(x.name).trim().toLowerCase()));REQ_CAT.forEach(c=>{if(!have.has(c[0].toLowerCase()))it.push({name:c[0],qty:0,unit:'',rate:c[1]})})}
 }
-let saveT;
-function persist(){try{reqStockSync()}catch(e){}clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}try{abTick()}catch(e){}try{gsTick()}catch(e){}},150)}
+let saveT,LASTSAVE=null,SAVEERR='';
+function persist(){try{reqStockSync()}catch(e){}clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S));LASTSAVE=new Date()}catch(e){SAVEERR=String(e&&e.message||e)}try{abTick()}catch(e){}try{gsTick()}catch(e){}},150)}
 function save(){S.pending=(S.pending||0)+1;persist();paintSync()}
 
 /* ---------- formatting ---------- */
@@ -445,7 +445,7 @@ let _fsOnce=false;document.addEventListener('pointerdown',()=>{if(_fsOnce)return
 setInterval(()=>{try{paintSync()}catch(e){}},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)try{paintSync()}catch(e){}});
 try{if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 /* ---------- backup and restore: the safe way to move data to a new copy or a new version of the app ---------- */
-const isFresh=()=>!S.invoices.length&&!S.returns.length&&!(S.purchases||[]).length&&!Object.keys(S.ledger||{}).length&&!((S.credit&&S.credit.customers)||[]).length&&!S.employees.length&&!ui.noRestore;
+const isFresh=()=>S.demo||!S.invoices.length&&!S.returns.length&&!(S.purchases||[]).length&&!Object.keys(S.ledger||{}).length&&!((S.credit&&S.credit.customers)||[]).length&&!S.employees.length&&!ui.noRestore;
 function restoreBanner(){return isFresh()?`<div class="sync" style="border-color:#2f6fed"><span>${AB.latest?'An automatic backup from '+esc(AB.latest.t.slice(0,16).replace('T',' '))+' was found on this device.':'New copy with no data? Restore your backup file to bring your old data in.'}</span>${AB.latest?`<button class="syncbtn" data-act="ab-restore" data-id="${AB.latest.id}">${ic('refresh',15)} Restore it</button>`:''}${gsId()?`<button class="syncbtn" data-act="gs-in">${ic('users',15)} Sign in with Google</button>`:''}<button class="syncbtn" data-act="bk-restore">${ic('dl',15)} Restore backup</button><button class="syncbtn" data-act="bk-skip" aria-label="Start fresh">Start fresh</button></div>`:''}
 ACT['bk-skip']=()=>{ui.noRestore=true;paintSync()};
 async function bkSave(){const d={app:'shop-manager',version:1,saved:new Date().toISOString(),data:S};S.lastBackup=d.saved;persist();
@@ -514,6 +514,7 @@ function abHtml(){const c=abCfg(),L=AB.list,fs=!!window.showDirectoryPicker;
   const age=S.lastBackup?Math.floor((Date.now()-new Date(S.lastBackup))/864e5):null;
   return`<div class="card"><h2>${ic('refresh')} Automatic backup &amp; storage</h2>
   <div class="mut" style="margin-bottom:8px">Your work is copied automatically into a second, separate storage on this device (IndexedDB) while you work, and one copy per day is kept. If the main storage is cleared, the app offers to restore the latest copy.</div>
+  <div class="mut" style="font-size:12.5px;margin:6px 0">Data lives at: <b style="word-break:break-all">${esc(location.protocol==='file:'?'a local file (will not be kept reliably)':location.origin)}</b><br>Last saved: ${LASTSAVE?LASTSAVE.toLocaleTimeString():'nothing changed yet'}${SAVEERR?' · <span class="c-bad">save error: '+esc(SAVEERR)+'</span>':''} · Protected from auto-clean: ${AB.persisted?'yes':'no'}<br>Always open the app from this same address, or your data will look empty.</div>
   <label class="row" style="gap:8px;margin-top:6px;align-items:center"><input type="checkbox" data-ch="abon" ${c.on?'checked':''}> <span>Automatic backups are ON</span></label>
   <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="mut">Save a copy after changes, at most every</span><input class="in" type="number" inputmode="numeric" style="width:70px" min="1" max="1440" data-ch="abevery" value="${c.every}"><span class="mut">minutes</span></div>
   <div class="mut" style="margin-top:8px"><b>Latest automatic copy:</b> ${L[0]?esc(L[0].t.slice(0,16).replace('T',' '))+' UTC ('+L.length+' copies kept, '+abMB(L.reduce((a,x)=>a+x.size,0))+')':'none yet'}<br><b>Permanent storage:</b> ${AB.persisted===null?'unknown':AB.persisted?'granted, the browser will not clear it on its own':'not granted yet. Install the app or tap anywhere again; the browser may clear data when the phone is short of space.'}${AB.est&&AB.est.quota?'<br><b>Space used:</b> '+abMB(AB.est.usage||0)+' of '+abMB(AB.est.quota):''}</div>
@@ -3447,7 +3448,7 @@ VIEWS.settings=()=>{
     `<div class="lrow"><input class="in" id="eb-name" value="${esc(b)}" aria-label="Branch name"><button class="btn pri sm" data-act="br-save" data-i="${i}">Save</button></div>`:
     `<div class="lrow"><b>${esc(b)}</b><button class="ib" data-act="br-edit" data-i="${i}" aria-label="Edit ${esc(b)}">${ic('pen')}</button><button class="ib" data-act="br-del" data-i="${i}" aria-label="Delete ${esc(b)}">${ic('trash')}</button></div>`).join('');
   const inv=S.inventory;
-  return`<div class="pt"><h1>Settings</h1></div>
+  return`<div class="pt"><h1>Settings</h1><button class="btn pri" data-act="set-save">${ic('save',16)} Save</button></div>
   <div class="card"><div class="mut">These company details appear on your dashboard, invoices and requisition sheets.</div>${names}
    <div class="g2"><div><label class="lbl" for="s-cr">C.R. No</label><input class="in" id="s-cr" data-ch="set" data-k="cr" value="${esc(s.cr)}"></div><div><label class="lbl" for="s-vat">VATIN / Tax No</label><input class="in" id="s-vat" data-ch="set" data-k="vatin" value="${esc(s.vatin)}"></div></div>
    <div class="g2"><div><label class="lbl" for="s-ph">Contact / Phone</label><input class="in" id="s-ph" data-ch="set" data-k="phone" value="${esc(s.phone)}"></div><div></div></div>
@@ -3458,7 +3459,7 @@ VIEWS.settings=()=>{
   <div class="card"><h2>${ic('pkg')} Inventory (${inv.length})</h2>
    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="mut" style="font-size:12px">Use Import Files at the top of any page to add items from a photo, PDF, Word or Excel file.</span></div>
    ${inv.length?`<div style="margin-top:12px;max-height:220px;overflow:auto">${inv.slice(0,200).map(i=>`<div class="lrow" style="padding:8px 0"><b style="font-weight:400">${esc(i.name)}</b><span class="mut">${esc(i.qty)} ${esc(i.unit)} · ${f(i.price)}</span></div>`).join('')}</div><button class="btn bad sm" style="margin-top:10px" data-act="inv-clear">${ic('trash',15)} Clear inventory</button>`:''}</div>
-  ${roundHtml()}${screenHtml()}
+  <div class="row"><button class="btn pri" data-act="set-save" style="flex:1;justify-content:center">${ic('save',16)} Save settings</button></div>${roundHtml()}${screenHtml()}
   ${navSettingsHtml()}
   ${repSettingsHtml()}
   <div class="card"><h2>${ic('dl')} Backup &amp; restore</h2><div class="mut" style="margin-bottom:10px">Your data lives only in this browser. Save a backup file now and then. When you move to a new phone, a new copy or a new version of the app, tap Restore and pick that file, and all your data comes back.<br><b>Last backup:</b> ${S.lastBackup?esc(dlong(S.lastBackup.slice(0,10)))+' '+esc(S.lastBackup.slice(11,16))+' UTC':'never'}</div>
@@ -3479,6 +3480,7 @@ CH_.set=t=>{
 };
 /* keep typed text even if the page is closed before the field loses focus */
 document.addEventListener('input',e=>{const t=e.target;try{if(t&&t.dataset&&t.dataset.ch==='set'&&t.dataset.k&&t.dataset.k!=='lang'&&t.dataset.k!=='cur'){const k=t.dataset.k,s=S.settings;if(k.startsWith('names.'))s.names[k.slice(6)]=t.value.trim();else s[k]=t.value.trim();persist()}}catch(_){}},true);
+ACT['set-save']=()=>{flushNow();try{S.pending=0;localStorage.setItem(KEY,JSON.stringify(S));LASTSAVE=new Date();SAVEERR='';paintHeader();paintSync();toast('Saved on this device · '+LASTSAVE.toLocaleTimeString());try{abTick()}catch(e){}}catch(e){SAVEERR=String(e&&e.message||e);toast('Could not save: '+SAVEERR)}};
 function flushNow(){try{const a=document.activeElement;if(a&&a.blur&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))a.blur()}catch(_){}try{clearTimeout(saveT);localStorage.setItem(KEY,JSON.stringify(S))}catch(_){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow()});
 window.addEventListener('pagehide',flushNow);
